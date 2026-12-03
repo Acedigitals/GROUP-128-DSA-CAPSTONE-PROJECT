@@ -14,6 +14,7 @@ function eventFromRows(eventRow, tierRows) {
   }]));
   return {
     id: eventRow.id,
+    organizerId: eventRow.organizer_id,
     title: eventRow.title,
     city: eventRow.city,
     venue: eventRow.venue,
@@ -40,9 +41,20 @@ function bookingFromRow(row) {
   };
 }
 
+function userFromRow(row) {
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    passwordHash: row.password_hash,
+    role: row.role
+  };
+}
+
 function eventRows(database, eventId) {
   const event = database.prepare(
-    'SELECT id, title, city, venue, date, status FROM events WHERE id = ?'
+    'SELECT id, organizer_id, title, city, venue, date, status FROM events WHERE id = ?'
   ).get(eventId);
   if (!event) return undefined;
   const tiers = database.prepare(
@@ -57,11 +69,34 @@ export function createSqliteRepository(database) {
   }
 
   return {
-    async createEvent({ title, city, venue, date }) {
+    async createUser({ email, name, passwordHash, role }) {
+      const id = newId();
+      try {
+        database.prepare(
+          'INSERT INTO users (id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)'
+        ).run(id, name, email, passwordHash, role);
+      } catch (error) {
+        if (error.code === 'ERR_SQLITE_ERROR' && error.message === 'UNIQUE constraint failed: users.email') {
+          throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+        }
+        throw error;
+      }
+      return userFromRow(database.prepare('SELECT * FROM users WHERE id = ?').get(id));
+    },
+
+    async getUser(userId) {
+      return userFromRow(database.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+    },
+
+    async getUserByEmail(email) {
+      return userFromRow(database.prepare('SELECT * FROM users WHERE email = ?').get(email));
+    },
+
+    async createEvent({ title, city, venue, date, organizerId = null }) {
       const id = newId();
       database.prepare(
-        'INSERT INTO events (id, title, city, venue, date, status) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(id, title, city, venue, date, 'DRAFT');
+        'INSERT INTO events (id, organizer_id, title, city, venue, date, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, organizerId, title, city, venue, date, 'DRAFT');
       return eventRows(database, id);
     },
 
@@ -71,6 +106,11 @@ export function createSqliteRepository(database) {
 
     async listEvents() {
       return database.prepare('SELECT id FROM events ORDER BY rowid').all()
+        .map(({ id }) => eventRows(database, id));
+    },
+
+    async listEventsByOrganizer(organizerId) {
+      return database.prepare('SELECT id FROM events WHERE organizer_id = ? ORDER BY rowid').all(organizerId)
         .map(({ id }) => eventRows(database, id));
     },
 
@@ -134,6 +174,12 @@ export function createSqliteRepository(database) {
 
     async getBooking(reference) {
       return bookingFromRow(database.prepare('SELECT * FROM bookings WHERE reference = ?').get(reference));
+    },
+
+    async listBookingsByUser(userId) {
+      return database.prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC')
+        .all(userId)
+        .map(bookingFromRow);
     },
 
     async updateBooking(reference, changes) {

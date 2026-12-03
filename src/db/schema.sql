@@ -2,11 +2,15 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL
+  name TEXT NOT NULL,
+  email TEXT,
+  password_hash TEXT,
+  role TEXT NOT NULL DEFAULT 'attendee' CHECK (role IN ('attendee', 'organizer', 'staff'))
 );
 
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
+  organizer_id TEXT REFERENCES users(id),
   title TEXT NOT NULL,
   city TEXT NOT NULL,
   venue TEXT NOT NULL,

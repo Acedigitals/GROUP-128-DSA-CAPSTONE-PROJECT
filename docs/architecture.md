@@ -1,9 +1,9 @@
 # Event Ticketing architecture
 
-This document describes the project as it exists at the end of Build 5. The
+This document describes the project as it exists at the end of Build 7. The
 application is a plain JavaScript ES-module project for Node.js 22.13 or
-newer. It uses a SQLite repository, a working REST API, and an in-memory
-repository for isolated tests.
+newer. It uses a SQLite repository, a role-protected REST API, and a browser
+frontend connected to the API.
 
 ## Project structure
 
@@ -11,6 +11,8 @@ repository for isolated tests.
 src/
 ├── config.js                         PORT configuration
 ├── server.js                         Node HTTP server entry point
+├── routes/
+│   └── auth.js                        signup, login, and current-user routes
 ├── repositories/
 │   ├── memory.js                     async in-memory repository for tests
 │   └── sqlite.js                     async SQLite repository
@@ -18,9 +20,12 @@ src/
 │   ├── connection.js                 SQLite connection and schema setup
 │   └── schema.sql                    relational constraints
 ├── services/
+│   ├── authService.js                account and login use cases
 │   ├── eventService.js               event rules and search use cases
 │   └── bookingService.js             booking and payment use cases
 ├── lib/
+│   ├── password.js                   scrypt password hashes
+│   ├── token.js                      signed, expiring HS256 tokens
 │   └── mockPaymentGateway.js         mock payment adapter
 ├── domain/
 │   ├── errors.js                     DomainError and error codes
@@ -31,12 +36,21 @@ src/
 │   ├── eventSearch.js                pure event filtering and sorting
 │   └── bookingStateMachine.js        booking lifecycle rules
 └── http/
+    ├── guards.js                      bearer authentication and role checks
     ├── router.js                     method and parameter route matching
     └── app.js                        HTTP responses and static files
 
 public/
-├── index.html                         current static landing page
-└── docs.html                          Scalar API documentation page
+├── index.html                         event search and browsing
+├── event.html                         event details and checkout
+├── login.html                         signup and login
+├── tickets.html                       attendee's bookings
+├── organizer.html                     organizer event dashboard
+├── css/styles.css                     shared responsive styles
+└── js/
+    ├── api.js                         fetch-based API client
+    ├── session.js                     browser session token storage
+    └── pages/                         page controllers
 
 scripts/
 ├── demo.js                            Build 1 terminal demonstration
@@ -48,6 +62,7 @@ test/
 ├── build-2.test.js                    domain and search tests
 ├── build-3.test.js                    state machine, router, and HTTP tests
 ├── build-4.test.js                    API booking and payment tests
+├── build-7.test.js                    authentication and authorization tests
 ├── event-api-extra.test.js            event viewing and unpublishing tests
 └── oversell.test.js                   concurrent SQLite reservation test
 
@@ -66,6 +81,8 @@ flowchart TD
   App --> Static[public/index.html and other public files]
   App --> OpenAPI[openapi.json]
   App --> Errors[JSON error responses]
+  App --> Guards[src/http/guards.js]
+  Guards --> Auth[src/services/authService.js]
   App --> Routes[API routes]
   Routes --> Services[Application services]
   Services --> Rules[src/domain rules]
@@ -79,15 +96,18 @@ flowchart TD
 - **HTTP entry point (`src/server.js`)** starts `node:http` with the configured
   port; it may start the server but may not contain business rules.
 - **HTTP application and routes (`src/http/app.js` and `router.js`)** parse
-  requests, match methods and `:params`, serve `public/`, and format responses;
-  they may not decide ticket, booking, or payment policy.
+  requests, match methods and `:params`, serve `public/`, and format responses.
+  `src/http/guards.js` verifies bearer tokens and enforces roles before
+  protected handlers run.
 - **Application services (`src/services/`)** coordinate API use cases and call
-  domain rules and repositories; they do not know HTTP details.
+  domain rules and repositories; authentication, event ownership, and booking
+  ownership are checked server-side.
 - **Domain rules (`src/domain/`)** validate input and enforce inventory,
   searching, sorting, queue, error, and booking-state rules; they must not
   depend on HTTP.
-- **Repository/data (`src/repositories/sqlite.js`)** provides async event,
-  tier, and booking operations over SQLite. It does not own business policy.
+- **Repository/data (`src/repositories/sqlite.js`)** provides async account,
+  event, tier, and booking operations over SQLite. It does not own business
+  policy.
   The memory repository remains available for isolated tests, and the server
   uses SQLite through `src/server.js`.
 - **Database (`src/db/`)** owns the schema, foreign keys, uniqueness rules and
@@ -101,9 +121,11 @@ flowchart TD
 erDiagram
   EVENT ||--o{ TICKET_TIER : has
   EVENT ||--o{ BOOKING : receives
+  USER ||--o{ EVENT : organizes
   TICKET_TIER ||--o{ BOOKING : contains
   EVENT {
     string id
+    string organizer_id
     string title
     string city
     string venue
@@ -133,6 +155,9 @@ erDiagram
   USER {
     string id
     string name
+    string email
+    string password_hash
+    string role
   }
 ```
 
@@ -145,14 +170,18 @@ erDiagram
   and `available`.
 - The Build 1 domain store uses `Map` for events and bookings, while the
   SQLite repository stores events, tiers, users, and bookings in tables.
-- Build 4 identifies callers with the `x-user-id` request header; Build 5
-  inserts that ID into `users` to satisfy the booking foreign key. Accounts
-  and authentication are not implemented.
+- Build 7 stores normalized email addresses, scrypt password hashes, and one
+  of the `attendee`, `organizer`, or `staff` roles in SQLite. Passwords are
+  never returned by the API.
+- Protected API requests use expiring HS256 bearer tokens signed with the
+  `JWT_SECRET` environment variable. The server requires this secret to be at
+  least 32 characters when it starts.
+- New events store their organizer ID. Organizer routes only allow the owner
+  to manage an event. Attendees can list, view, pay, or cancel only their own
+  bookings; another user's booking is reported as `NOT_FOUND`.
 - The linked-list waitlist exists only in the in-memory domain model and
   terminal demo. It is not persisted in SQLite or exposed as an API route.
-- The booking service currently allows a booking lookup by event and tier
-  without checking that the event status is `PUBLISHED`; this is an open
-  alignment issue against the published-event booking requirement.
+- Booking creation rejects events that are not `PUBLISHED`.
 - The SQLite booking statuses are `PENDING`, `PAID`, and `CANCELLED`.
   Refund, expiry, and check-in statuses exist in the separate state-machine
   contract but are not implemented as services.
@@ -182,21 +211,27 @@ The inventory and SQLite implementations currently use the booking status
 values `PENDING`, `PAID`, and `CANCELLED`; the state machine provides the
 lowercase lifecycle contract for later refund, expiry, and check-in services.
 
-## HTTP behavior delivered through Build 5
+## HTTP behavior delivered through Build 7
 
 | Request | Current result |
 |---|---|
 | `GET /` | Serves `public/index.html` |
 | `GET /health` | Returns `{"status":"ok"}` |
-| `POST /api/events` | Creates a draft event |
-| `POST /api/events/:id/tiers` | Adds a ticket tier |
+| `POST /api/auth/signup` | Creates an account and returns a signed token |
+| `POST /api/auth/login` | Verifies credentials and returns a signed token |
+| `GET /api/auth/me` | Returns the current account |
+| `POST /api/events` | Organizer creates an owned draft event |
+| `POST /api/events/:id/tiers` | Event owner adds a ticket tier |
 | `GET /api/events/:id` | Views an event |
-| `POST /api/events/:id/publish` | Publishes an event |
-| `POST /api/events/:id/unpublish` | Returns an event to draft status |
+| `POST /api/events/:id/publish` | Event owner publishes an event |
+| `POST /api/events/:id/unpublish` | Event owner returns event to draft status |
 | `GET /api/events` | Searches published events |
-| `POST /api/bookings` | Creates a pending booking |
-| `POST /api/bookings/:reference/pay` | Pays with the mock gateway |
-| `POST /api/bookings/:reference/cancel` | Cancels an unpaid booking |
+| `GET /api/organizer/events` | Lists the current organizer's events |
+| `POST /api/bookings` | Attendee creates a pending booking |
+| `GET /api/bookings` | Lists the current attendee's bookings |
+| `GET /api/bookings/:reference` | Views an owned booking |
+| `POST /api/bookings/:reference/pay` | Owner pays with the mock gateway |
+| `POST /api/bookings/:reference/cancel` | Owner cancels an unpaid booking |
 | `GET /openapi.json` | Returns the OpenAPI specification |
 | Unknown `/api/...` path | JSON `404` with `{ "error": { "code", "message" } }` |
 | Invalid JSON request body | JSON `400` with the same error shape |
@@ -205,6 +240,11 @@ lowercase lifecycle contract for later refund, expiry, and check-in services.
 
 All unexpected server errors return a generic JSON `500` response. Stack
 traces are not sent to clients.
+
+The browser stores the bearer token and sends it in the `Authorization`
+header for protected API requests. The static pages themselves remain
+publicly accessible; authorization is enforced by API guards, not by hiding
+links in the frontend.
 
 ## Build 5 concurrency behavior
 

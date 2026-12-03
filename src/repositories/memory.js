@@ -17,6 +17,7 @@ function cloneTier(tier) {
 function cloneEvent(event) {
   return {
     id: event.id,
+    organizerId: event.organizerId,
     title: event.title,
     city: event.city,
     venue: event.venue,
@@ -33,11 +34,34 @@ function cloneBooking(booking) {
 export function createMemoryRepository() {
   const events = new Map();
   const bookings = new Map();
+  const users = new Map();
+  const usersByEmail = new Map();
 
   return {
-    async createEvent({ title, city, venue, date }) {
+    async createUser({ email, name, passwordHash, role }) {
+      if (usersByEmail.has(email)) {
+        throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+      }
+      const user = { id: newId(), email, name, passwordHash, role };
+      users.set(user.id, user);
+      usersByEmail.set(email, user.id);
+      return { ...user };
+    },
+
+    async getUser(userId) {
+      const user = users.get(userId);
+      return user ? { ...user } : undefined;
+    },
+
+    async getUserByEmail(email) {
+      const userId = usersByEmail.get(email);
+      return userId ? { ...users.get(userId) } : undefined;
+    },
+
+    async createEvent({ title, city, venue, date, organizerId = null }) {
       const event = {
         id: newId(),
+        organizerId,
         title,
         city,
         venue,
@@ -56,6 +80,12 @@ export function createMemoryRepository() {
 
     async listEvents() {
       return [...events.values()].map(cloneEvent);
+    },
+
+    async listEventsByOrganizer(organizerId) {
+      return [...events.values()]
+        .filter((event) => event.organizerId === organizerId)
+        .map(cloneEvent);
     },
 
     async updateEvent(eventId, changes) {
@@ -120,6 +150,12 @@ export function createMemoryRepository() {
     async getBooking(reference) {
       const booking = bookings.get(reference);
       return booking ? cloneBooking(booking) : undefined;
+    },
+
+    async listBookingsByUser(userId) {
+      return [...bookings.values()]
+        .filter((booking) => booking.userId === userId)
+        .map(cloneBooking);
     },
 
     async updateBooking(reference, changes) {

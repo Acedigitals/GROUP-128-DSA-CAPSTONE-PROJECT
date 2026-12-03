@@ -16,7 +16,8 @@ function requireQuantity(value) {
 }
 
 function requireRepository(repository) {
-  if (!repository || typeof repository.getEvent !== 'function' || typeof repository.getBooking !== 'function') {
+  if (!repository || typeof repository.getEvent !== 'function' || typeof repository.getBooking !== 'function'
+    || typeof repository.listBookingsByUser !== 'function') {
     throw new TypeError('booking repository is required');
   }
 }
@@ -31,6 +32,9 @@ export function createBookingService(repository, paymentGateway) {
     async book({ eventId, tierId, userId, quantity }) {
       const event = await repository.getEvent(requireText(eventId, 'eventId'));
       if (!event) throw new DomainError('NOT_FOUND', `Event ${eventId} was not found`);
+      if (event.status !== 'PUBLISHED') {
+        throw new DomainError('INVALID_STATE', 'Event is not open for booking');
+      }
       const tier = event.tiers.get(requireText(tierId, 'tierId'));
       if (!tier) throw new DomainError('NOT_FOUND', `Tier ${tierId} was not found`);
       const owner = requireText(userId, 'userId');
@@ -47,12 +51,42 @@ export function createBookingService(repository, paymentGateway) {
       });
     },
 
+    async get(reference, userId) {
+      const bookingReference = requireText(reference, 'reference');
+      const owner = requireText(userId, 'userId');
+      const booking = await repository.getBooking(bookingReference);
+      if (!booking || booking.userId !== owner) {
+        throw new DomainError('NOT_FOUND', `Booking ${bookingReference} was not found`);
+      }
+      const event = await repository.getEvent(booking.eventId);
+      const tier = event?.tiers.get(booking.tierId);
+      return {
+        ...booking,
+        eventTitle: event?.title ?? 'Event unavailable',
+        tierName: tier?.name ?? 'Ticket tier unavailable'
+      };
+    },
+
+    async listForUser(userId) {
+      const owner = requireText(userId, 'userId');
+      const bookings = await repository.listBookingsByUser(owner);
+      return Promise.all(bookings.map(async (booking) => {
+        const event = await repository.getEvent(booking.eventId);
+        const tier = event?.tiers.get(booking.tierId);
+        return {
+          ...booking,
+          eventTitle: event?.title ?? 'Event unavailable',
+          tierName: tier?.name ?? 'Ticket tier unavailable'
+        };
+      }));
+    },
+
     async pay(reference, userId, options = {}) {
       const bookingReference = requireText(reference, 'reference');
       const owner = requireText(userId, 'userId');
       const booking = await repository.getBooking(bookingReference);
       if (!booking) throw new DomainError('NOT_FOUND', `Booking ${bookingReference} was not found`);
-      if (booking.userId !== owner) throw new DomainError('FORBIDDEN', 'Only the booking owner can pay');
+      if (booking.userId !== owner) throw new DomainError('NOT_FOUND', `Booking ${bookingReference} was not found`);
       if (booking.status !== 'PENDING') {
         assertTransition(booking.status.toLowerCase(), 'paid');
       }
@@ -70,7 +104,7 @@ export function createBookingService(repository, paymentGateway) {
       const owner = requireText(userId, 'userId');
       const booking = await repository.getBooking(bookingReference);
       if (!booking) throw new DomainError('NOT_FOUND', `Booking ${bookingReference} was not found`);
-      if (booking.userId !== owner) throw new DomainError('FORBIDDEN', 'Only the booking owner can cancel');
+      if (booking.userId !== owner) throw new DomainError('NOT_FOUND', `Booking ${bookingReference} was not found`);
       if (booking.status !== 'PENDING') {
         throw new DomainError('INVALID_TRANSITION', `Booking cannot transition from ${booking.status.toLowerCase()} to cancelled`);
       }

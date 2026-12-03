@@ -4,6 +4,10 @@ import { port } from './config.js';
 import { createDatabase } from './db/connection.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
 
+if (typeof process.env.JWT_SECRET !== 'string' || process.env.JWT_SECRET.length < 32) {
+  throw new Error('Set JWT_SECRET to a secret of at least 32 characters before starting the server');
+}
+
 const database = createDatabase();
 const server = createServer(createApp({ repository: createSqliteRepository(database) }));
 

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Organizer dashboard | Event Ticketing</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">Event Ticketing</a>
+      <nav class="site-nav" aria-label="Account">
+        <a href="/login.html">Login / Sign up</a>
+        <a href="/tickets.html">My tickets</a>
+        <button id="logout" class="link-button" type="button">Log out</button>
+      </nav>
+    </header>
+    <main class="container">
+      <section class="hero">
+        <p class="eyebrow">Organizer tools</p>
+        <h1>Your events</h1>
+        <p>Create events, add ticket tiers, and publish when they are ready.</p>
+      </section>
+      <section class="card form-panel">
+        <h2>Create an event</h2>
+        <form id="event-form" class="stack-form">
+          <label for="event-title">Event title</label>
+          <input id="event-title" name="title" required>
+          <label for="event-city">City</label>
+          <input id="event-city" name="city" required>
+          <label for="event-venue">Venue</label>
+          <input id="event-venue" name="venue" required>
+          <label for="event-date">Date and time</label>
+          <input id="event-date" name="date" type="datetime-local" required>
+          <button class="button" type="submit">Create draft event</button>
+        </form>
+        <p id="event-form-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+      <p id="organizer-status" class="status" role="status" aria-live="polite">Loading your events...</p>
+      <section id="organizer-events" class="organizer-event-list"></section>
+    </main>
+    <script type="module" src="/js/pages/organizer.js"></script>
+  </body>
+</html>
