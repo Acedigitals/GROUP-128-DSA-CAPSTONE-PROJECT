@@ -65,23 +65,31 @@ function summary(event) {
 
 export function createEventService(repository) {
   requireRepository(repository);
+  const ensureOwner = (event, organizerId) => {
+    if (organizerId !== undefined && event.organizerId !== organizerId) {
+      throw new DomainError('FORBIDDEN', 'Only the event organizer can change this event');
+    }
+  };
   return {
-    async create(details) {
+    async create(details, organizerId) {
       requireObject(details, 'event details');
       return repository.createEvent({
         title: requireText(details.title, 'title'),
         city: requireText(details.city, 'city'),
         venue: requireText(details.venue, 'venue'),
-        date: requireDate(details.date)
+        date: requireDate(details.date),
+        organizerId
       });
     },
 
-    async addTier(eventId, details) {
+    async addTier(eventId, details, organizerId) {
       requireText(eventId, 'eventId');
       requireObject(details, 'tier details');
-      if (!await repository.getEvent(eventId)) {
+      const event = await repository.getEvent(eventId);
+      if (!event) {
         throw new DomainError('NOT_FOUND', `Event ${eventId} was not found`);
       }
+      ensureOwner(event, organizerId);
       return repository.createTier(eventId, {
         name: requireText(details.name, 'name'),
         priceCents: requireCents(details.priceCents),
@@ -89,9 +97,10 @@ export function createEventService(repository) {
       });
     },
 
-    async publish(eventId) {
+    async publish(eventId, organizerId) {
       const event = await repository.getEvent(requireText(eventId, 'eventId'));
       if (!event) throw new DomainError('NOT_FOUND', `Event ${eventId} was not found`);
+      ensureOwner(event, organizerId);
       if (event.tiers.size === 0) {
         throw new DomainError('INVALID_STATE', 'An event must have at least one ticket tier before publishing');
       }
@@ -104,10 +113,19 @@ export function createEventService(repository) {
       return summary(event);
     },
 
-    async unpublish(eventId) {
+    async unpublish(eventId, organizerId) {
       const event = await repository.getEvent(requireText(eventId, 'eventId'));
       if (!event) throw new DomainError('NOT_FOUND', `Event ${eventId} was not found`);
+      ensureOwner(event, organizerId);
       return repository.updateEvent(event.id, { status: 'DRAFT' });
+    },
+
+    async listOwned(organizerId) {
+      requireText(organizerId, 'organizerId');
+      if (typeof repository.listEventsByOrganizer !== 'function') {
+        throw new TypeError('event repository must list events by organizer');
+      }
+      return (await repository.listEventsByOrganizer(organizerId)).map(summary);
     },
 
     async search(criteria = {}, sortBy = 'date') {

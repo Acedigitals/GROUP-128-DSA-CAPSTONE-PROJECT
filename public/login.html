@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Login and sign up | Event Ticketing</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">Event Ticketing</a>
+      <nav class="site-nav" aria-label="Account">
+        <a href="/tickets.html">My tickets</a>
+        <a href="/organizer.html">Organizer</a>
+      </nav>
+    </header>
+    <main class="container auth-grid">
+      <section class="card form-panel">
+        <h1>Log in</h1>
+        <form id="login-form" class="stack-form">
+          <label for="login-email">Email</label>
+          <input id="login-email" name="email" type="email" autocomplete="email" required>
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <button class="button" type="submit">Log in</button>
+        </form>
+        <p id="login-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+      <section class="card form-panel">
+        <h2>Create an account</h2>
+        <form id="signup-form" class="stack-form">
+          <label for="signup-email">Email</label>
+          <input id="signup-email" name="email" type="email" autocomplete="email" required>
+          <label for="signup-password">Password (at least 8 characters)</label>
+          <input id="signup-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+          <label for="signup-role">Account role</label>
+          <select id="signup-role" name="role" required>
+            <option value="attendee">Attendee</option>
+            <option value="organizer">Organizer</option>
+            <option value="staff">Staff</option>
+          </select>
+          <button class="button" type="submit">Sign up</button>
+        </form>
+        <p id="signup-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+    <script type="module" src="/js/pages/login.js"></script>
+  </body>
+</html>

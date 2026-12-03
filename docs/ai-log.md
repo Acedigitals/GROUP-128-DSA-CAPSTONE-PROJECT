@@ -248,3 +248,58 @@
     The mock card field is required, but no card-number format validation was
     found in code. No browser test framework or automated DOM test suite was
     found in the repository.
+
+## Build 7: Authentication, roles, and connected frontend
+
+- **What I asked:**
+  I asked for scrypt password hashes, expiring HS256 bearer tokens, signup,
+  login and current-user routes, server-side role and ownership enforcement,
+  a fetch-based frontend with login, attendee tickets and organizer pages,
+  and tests for authentication and privacy.
+
+- **What came back:**
+  The API now creates accounts with a random-salt scrypt hash, issues and
+  verifies HS256 tokens, and enforces attendee and organizer permissions on
+  the server. SQLite and the in-memory repository support account lookup,
+  event ownership, and attendee-owned booking lists. The browser uses bearer
+  tokens for API calls and includes login/signup, my tickets, and organizer
+  dashboard pages. API examples, OpenAPI, and architecture documentation were
+  updated.
+
+- **What was wrong:**
+  Existing API tests and documentation still used the prior caller-supplied
+  identity header, so they had to be changed to authenticate as real users.
+  The existing SQLite database also had no email, password-hash, role, or
+  event-owner columns; startup now performs additive migrations. An initial
+  signup implementation referenced the wrong token-expiry variable and
+  returned an internal error; that was corrected before the final test run.
+  A concurrent duplicate-signup test also exposed that Node reports this
+  SQLite constraint using a generic error code, so the repository now maps
+  the exact email uniqueness violation to `EMAIL_TAKEN` and rethrows other
+  database errors.
+
+- **What I changed:**
+  Added password hashing and verification, token signing and verification,
+  auth service/routes, bearer guards, repository account and ownership
+  operations, private booking endpoints, and organizer-owned event routes.
+  Replaced the mock browser API with `fetch`, added session handling and the
+  three requested pages, and removed the no-longer-used mock event data.
+  Updated existing API tests to use bearer tokens and added Build 7 tests for
+  password hashing, token algorithm and expiry checks, signup/login,
+  authorization, booking privacy, SQLite persistence, and legacy schema
+  migration.
+
+- **Validation:**
+  `npm test` passes all 33 tests. Changed JavaScript modules pass
+  `node --check`; `openapi.json` parses and `git diff --check` passes. A live
+  SQLite-backed browser check completed organizer signup, event creation,
+  tier creation, publishing, attendee signup, booking, mock payment, and
+  viewing the booking on the attendee's tickets page.
+
+- **What remains or needs production consideration:**
+  The supplied requirement allows public signup to select any of the three
+  roles, so staff signup currently follows that requirement. A production
+  system should restrict staff account creation to an invitation or
+  administrator. Browser sessions are stored in `localStorage` and expire
+  after one hour; refresh tokens and server-side revocation are not part of
+  this build.

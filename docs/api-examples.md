@@ -1,67 +1,103 @@
-# Build 4 API examples
+# Build 7 API examples
 
-Set the server URL and caller identity before running the examples:
+Start the server with a private token-signing secret of at least 32 characters:
+
+```powershell
+$env:JWT_SECRET = "replace-this-with-a-long-random-secret-at-least-32-chars"
+npm start
+```
+
+In another terminal, set the API URL:
 
 ```bash
 BASE=http://localhost:3000
-USER_ID=attendee-1
 ```
 
-## 1. Create an event
+## 1. Sign up as an organizer
+
+```bash
+curl -X POST "$BASE/api/auth/signup" \
+  -H "content-type: application/json" \
+  -d '{"email":"organizer@example.test","password":"organizer-pass-123","role":"organizer"}'
+```
+
+Copy the returned `token` into `ORGANIZER_TOKEN`. The password is never
+returned. Omit `role` during signup to create an attendee account.
+
+## 2. Create an event, add a tier, and publish
 
 ```bash
 curl -X POST "$BASE/api/events" \
   -H "content-type: application/json" \
+  -H "authorization: Bearer $ORGANIZER_TOKEN" \
   -d '{"title":"Lagos Tech Meetup","city":"Lagos","venue":"Civic Hall","date":"2026-12-05T17:00:00Z"}'
 ```
 
 Save the returned event `id` as `EVENT_ID`.
 
-## 2. Add a ticket tier
-
 ```bash
 curl -X POST "$BASE/api/events/$EVENT_ID/tiers" \
   -H "content-type: application/json" \
+  -H "authorization: Bearer $ORGANIZER_TOKEN" \
   -d '{"name":"General","priceCents":500000,"capacity":100}'
+
+curl -X POST "$BASE/api/events/$EVENT_ID/publish" \
+  -H "authorization: Bearer $ORGANIZER_TOKEN"
 ```
 
-Save the returned tier `id` as `TIER_ID`.
+Organizers can list only their own events at `GET /api/organizer/events`.
+Editing another organizer's event returns `FORBIDDEN`.
 
-## 3. Publish the event
-
-```bash
-curl -X POST "$BASE/api/events/$EVENT_ID/publish"
-```
-
-## 4. Search published events
+## 3. Search published events
 
 ```bash
 curl "$BASE/api/events?q=tech&city=lagos&sortBy=date"
 ```
 
-## 5. Book tickets
+## 4. Sign up as an attendee
+
+```bash
+curl -X POST "$BASE/api/auth/signup" \
+  -H "content-type: application/json" \
+  -d '{"email":"attendee@example.test","password":"attendee-pass-123","role":"attendee"}'
+```
+
+Copy the returned `token` into `ATTENDEE_TOKEN`. Use
+`GET /api/auth/me` with this bearer token to verify the current account.
+
+## 5. Book and pay
+
+Save the event tier `id` as `TIER_ID`.
 
 ```bash
 curl -X POST "$BASE/api/bookings" \
   -H "content-type: application/json" \
-  -H "x-user-id: $USER_ID" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN" \
   -d "{\"eventId\":\"$EVENT_ID\",\"tierId\":\"$TIER_ID\",\"quantity\":2}"
 ```
 
 Save the returned booking `reference` as `REFERENCE`.
 
-## 6. Pay for the booking
-
 ```bash
 curl -X POST "$BASE/api/bookings/$REFERENCE/pay" \
   -H "content-type: application/json" \
-  -H "x-user-id: $USER_ID" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN" \
   -d '{"decline":false}'
 ```
 
-## 7. Cancel an unpaid booking
+## 6. View or cancel your tickets
 
 ```bash
+curl "$BASE/api/bookings" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+
+curl "$BASE/api/bookings/$REFERENCE" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+
 curl -X POST "$BASE/api/bookings/$REFERENCE/cancel" \
-  -H "x-user-id: $USER_ID"
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
 ```
+
+An attendee requesting another attendee's booking receives `NOT_FOUND`.
+Protected requests require `Authorization: Bearer <token>`; an `x-user-id`
+header is not accepted.

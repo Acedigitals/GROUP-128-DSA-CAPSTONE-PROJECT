@@ -8,6 +8,9 @@ import { createEventService } from '../services/eventService.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
 import { DomainError } from '../domain/errors.js';
+import { createAuthService } from '../services/authService.js';
+import { requireRole } from './guards.js';
+import { registerAuthRoutes } from '../routes/auth.js';
 
 const defaultPublicDir = path.resolve(fileURLToPath(new URL('../../public', import.meta.url)));
 
@@ -36,6 +39,8 @@ function sendError(response, statusCode, code, message) {
 function statusForError(error) {
   if (error?.code === 'NOT_FOUND') return 404;
   if (error?.code === 'FORBIDDEN') return 403;
+  if (error?.code === 'UNAUTHENTICATED' || error?.code === 'INVALID_CREDENTIALS') return 401;
+  if (error?.code === 'EMAIL_TAKEN') return 409;
   if (error?.code === 'SOLD_OUT' || error?.code === 'INVALID_STATE'
     || error?.code === 'INVALID_TRANSITION' || error?.code === 'PAYMENT_DECLINED') return 409;
   if (error?.code === 'ALREADY_CANCELLED') return 409;
@@ -43,23 +48,32 @@ function statusForError(error) {
   return 500;
 }
 
-function userId(request) {
-  const value = request.headers['x-user-id'];
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new Error('x-user-id header is required');
-  }
-  return value.trim();
-}
-
-function registerApiRoutes(router, eventService, bookingService) {
+function registerApiRoutes(router, eventService, bookingService, authService, tokenSecret) {
+  registerAuthRoutes(router, authService, tokenSecret);
   router.get('/openapi.json', async () => {
     const specificationPath = path.resolve(defaultPublicDir, '..', 'openapi.json');
     return JSON.parse(await fs.readFile(specificationPath, 'utf8'));
   });
-  router.post('/api/events', async (request, context) => eventService.create(context.body));
-  router.post('/api/events/:id/tiers', async (request, context) => eventService.addTier(context.params.id, context.body));
-  router.post('/api/events/:id/publish', async (request, context) => eventService.publish(context.params.id));
-  router.post('/api/events/:id/unpublish', async (request, context) => eventService.unpublish(context.params.id));
+  router.post('/api/events', async (request, context) => {
+    const user = requireRole('organizer')(request, tokenSecret);
+    return eventService.create(context.body, user.id);
+  });
+  router.post('/api/events/:id/tiers', async (request, context) => {
+    const user = requireRole('organizer')(request, tokenSecret);
+    return eventService.addTier(context.params.id, context.body, user.id);
+  });
+  router.post('/api/events/:id/publish', async (request, context) => {
+    const user = requireRole('organizer')(request, tokenSecret);
+    return eventService.publish(context.params.id, user.id);
+  });
+  router.post('/api/events/:id/unpublish', async (request, context) => {
+    const user = requireRole('organizer')(request, tokenSecret);
+    return eventService.unpublish(context.params.id, user.id);
+  });
+  router.get('/api/organizer/events', async (request) => {
+    const user = requireRole('organizer')(request, tokenSecret);
+    return eventService.listOwned(user.id);
+  });
   router.get('/api/events/:id', async (request, context) => eventService.get(context.params.id));
   router.get('/api/events', async (request, context) => {
     const query = new URL(request.url ?? '/', 'http://localhost').searchParams;
@@ -77,19 +91,26 @@ function registerApiRoutes(router, eventService, bookingService) {
     }
     return eventService.search(criteria, query.get('sortBy') ?? 'date');
   });
-  router.post('/api/bookings', async (request, context) => bookingService.book({
-    ...context.body,
-    userId: userId(request)
-  }));
-  router.post('/api/bookings/:reference/pay', async (request, context) => bookingService.pay(
-    context.params.reference,
-    userId(request),
-    context.body ?? {}
-  ));
-  router.post('/api/bookings/:reference/cancel', async (request, context) => bookingService.cancel(
-    context.params.reference,
-    userId(request)
-  ));
+  router.post('/api/bookings', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return bookingService.book({ ...context.body, userId: user.id });
+  });
+  router.get('/api/bookings', async (request) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return bookingService.listForUser(user.id);
+  });
+  router.get('/api/bookings/:reference', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return bookingService.get(context.params.reference, user.id);
+  });
+  router.post('/api/bookings/:reference/pay', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return bookingService.pay(context.params.reference, user.id, context.body ?? {});
+  });
+  router.post('/api/bookings/:reference/cancel', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return bookingService.cancel(context.params.reference, user.id);
+  });
 }
 
 function readJson(request) {
@@ -157,14 +178,15 @@ export function createApp({
   publicDir = defaultPublicDir,
   repository,
   eventService,
-  bookingService
+  bookingService,
+  authService,
+  tokenSecret = process.env.JWT_SECRET
 } = {}) {
-  const dataRepository = eventService && bookingService
-    ? null
-    : repository ?? createMemoryRepository();
+  const dataRepository = repository ?? createMemoryRepository();
   const events = eventService ?? createEventService(dataRepository);
   const bookings = bookingService ?? createBookingService(dataRepository, createMockPaymentGateway());
-  registerApiRoutes(router, events, bookings);
+  const auth = authService ?? createAuthService(dataRepository, { secret: tokenSecret });
+  registerApiRoutes(router, events, bookings, auth, tokenSecret);
   router.get('/health', (_request, _context) => ({ status: 'ok' }));
 
   return async function app(request, response) {
@@ -197,8 +219,9 @@ export function createApp({
       await serveStatic(response, publicDir, url.pathname);
     } catch (error) {
       if (!response.writableEnded) {
-        const code = error?.code ?? (error?.message === 'x-user-id header is required' ? 'VALIDATION' : 'INTERNAL_ERROR');
-        sendError(response, statusForError(error), code, statusForError(error) === 500 ? 'Internal server error' : error.message);
+        const statusCode = statusForError(error);
+        const code = error?.code ?? 'INTERNAL_ERROR';
+        sendError(response, statusCode, code, statusCode === 500 ? 'Internal server error' : error.message);
       }
     }
   };
