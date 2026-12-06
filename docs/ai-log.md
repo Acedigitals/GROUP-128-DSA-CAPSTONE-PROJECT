@@ -303,3 +303,42 @@
   administrator. Browser sessions are stored in `localStorage` and expire
   after one hour; refresh tokens and server-side revocation are not part of
   this build.
+
+## Build 8: Refunds, waitlist offers, and booking expiry
+
+- **What I asked:**
+  I asked for a controllable clock, a refund policy with exact day boundaries,
+  compare-and-set cancellation and one-time seat release, persistent FIFO
+  waitlists with timed seat-holding offers, expiry of unpaid booking holds,
+  browser flows, and focused tests.
+
+- **What came back:**
+  The application now calculates cancellation refunds, runs a maintenance
+  job for unpaid bookings and offers, exposes attendee-protected waitlist
+  routes, reserves inventory while an offer is active, and lets attendees
+  accept offers from their tickets page. SQLite stores waitlist entries,
+  offers, booking expiry, and refund metadata; the memory repository supports
+  the same service behavior.
+
+- **What was wrong and what I changed:**
+  An initial in-memory FIFO tie-break sorted equal join timestamps by random
+  UUID, which could give a later attendee the first offer. I changed the
+  in-memory repository to retain insertion order and documented the debugging
+  exercise in `docs/debugging-exercise.md`. I also normalized the SQLite
+  waitlist-entry response to the same camelCase shape as the memory
+  repository, and added a migration that upgrades existing Build 7 booking
+  status constraints and fills expiry times for existing pending bookings.
+
+- **Validation:**
+  The final `npm test` run passes all 44 tests, including exact refund
+  boundaries, repeat cancellation, FIFO seat holds and offer handoff, unpaid
+  expiry, paid-booking preservation, and attendee-only waitlist access. The
+  Build 8 behavior is exercised against both the memory and SQLite
+  repositories. UI browser automation is not configured in this repository.
+
+- **Unspecified defaults:**
+  The Build 8 requirements do not give durations for booking holds or
+  waitlist offers. I used a 10-minute booking hold (matching the existing
+  Build 6 checkout countdown) and a 15-minute waitlist offer window. Both are
+  injectable when creating services. The server checks for expirations every
+  30 seconds.

@@ -76,6 +76,7 @@ input:focus, select:focus, button:focus, a:focus { outline: 3px solid rgba(36, 8
 .stack-form { display: grid; gap: .65rem; }
 .ticket-list, .organizer-event-list { display: grid; gap: 1rem; margin-top: 1.5rem; }
 .ticket-card { display: grid; gap: .35rem; }
+.ticket-card h3 { margin: 0; }
 .ticket-card h2, .organizer-event-card h2 { margin: 0; }
 .action-row { display: flex; flex-wrap: wrap; gap: .75rem; }
 .organizer-event-card { display: grid; gap: 1rem; }
