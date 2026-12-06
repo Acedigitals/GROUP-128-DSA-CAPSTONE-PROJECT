@@ -14,6 +14,55 @@ function ensureColumn(database, table, column, definition) {
   }
 }
 
+function upgradeBookingStatuses(database) {
+  const definition = database.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bookings'"
+  ).get()?.sql ?? '';
+  if (definition.includes("'REFUNDED'")) return;
+
+  const columns = new Set(database.prepare('PRAGMA table_info(bookings)').all().map((entry) => entry.name));
+  const expression = (column, fallback) => columns.has(column) ? column : fallback;
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    database.exec('ALTER TABLE bookings RENAME TO bookings_legacy');
+    database.exec(`
+      CREATE TABLE bookings (
+        id TEXT PRIMARY KEY,
+        reference TEXT NOT NULL UNIQUE,
+        event_id TEXT NOT NULL REFERENCES events(id),
+        tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+        user_id TEXT NOT NULL REFERENCES users(id),
+        quantity INTEGER NOT NULL CHECK (quantity >= 1 AND quantity <= 10),
+        total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+        status TEXT NOT NULL CHECK (status IN ('PENDING', 'PAID', 'CANCELLED', 'REFUNDED')),
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        paid_at TEXT,
+        cancelled_at TEXT,
+        expired_at TEXT,
+        refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (refund_cents >= 0),
+        refunded_at TEXT
+      )
+    `);
+    database.exec(`
+      INSERT INTO bookings (
+        id, reference, event_id, tier_id, user_id, quantity, total_cents, status,
+        created_at, expires_at, paid_at, cancelled_at, expired_at, refund_cents, refunded_at
+      )
+      SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status,
+        created_at, ${expression('expires_at', 'NULL')}, ${expression('paid_at', 'NULL')},
+        ${expression('cancelled_at', 'NULL')}, ${expression('expired_at', 'NULL')},
+        ${expression('refund_cents', '0')}, ${expression('refunded_at', 'NULL')}
+      FROM bookings_legacy
+    `);
+    database.exec('DROP TABLE bookings_legacy');
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export function createDatabase(filename = process.env.DB_PATH ?? defaultDatabasePath) {
   if (filename !== ':memory:') mkdirSync(path.dirname(filename), { recursive: true });
   const database = new DatabaseSync(filename);
@@ -23,6 +72,17 @@ export function createDatabase(filename = process.env.DB_PATH ?? defaultDatabase
   ensureColumn(database, 'users', 'password_hash', 'TEXT');
   ensureColumn(database, 'users', 'role', "TEXT NOT NULL DEFAULT 'attendee' CHECK (role IN ('attendee', 'organizer', 'staff'))");
   ensureColumn(database, 'events', 'organizer_id', 'TEXT REFERENCES users(id)');
+  upgradeBookingStatuses(database);
+  ensureColumn(database, 'bookings', 'expires_at', 'TEXT');
+  ensureColumn(database, 'bookings', 'expired_at', 'TEXT');
+  ensureColumn(database, 'bookings', 'refund_cents', 'INTEGER NOT NULL DEFAULT 0 CHECK (refund_cents >= 0)');
+  ensureColumn(database, 'bookings', 'refunded_at', 'TEXT');
+  database.exec(`
+    UPDATE bookings
+    SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+10 minutes')
+    WHERE status = 'PENDING' AND expires_at IS NULL
+  `);
+  database.exec('CREATE INDEX IF NOT EXISTS bookings_status_expiry ON bookings(status, expires_at)');
   database.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email) WHERE email IS NOT NULL');
   return database;
 }

@@ -101,3 +101,54 @@ curl -X POST "$BASE/api/bookings/$REFERENCE/cancel" \
 An attendee requesting another attendee's booking receives `NOT_FOUND`.
 Protected requests require `Authorization: Bearer <token>`; an `x-user-id`
 header is not accepted.
+
+## 7. Preview a refund and cancel
+
+The preview returns whole-cent values and uses the event's start time. Confirm
+the cancellation only after showing the returned amount to the attendee.
+
+```bash
+curl "$BASE/api/bookings/$REFERENCE/refund-preview" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+
+curl -X POST "$BASE/api/bookings/$REFERENCE/cancel" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+The mock policy refunds 100% at least seven days before the event, 50% from
+two days up to (but not including) seven days, and 0% inside two days.
+Cancelling a paid booking releases the seats once. Refunds are simulated;
+the project does not move real money.
+
+## 8. Join a sold-out tier waitlist
+
+```bash
+curl -X POST "$BASE/api/waitlist" \
+  -H "content-type: application/json" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN" \
+  -d "{\"eventId\":\"$EVENT_ID\",\"tierId\":\"$TIER_ID\",\"quantity\":1}"
+```
+
+The quantity is optional and defaults to one. Joining a tier that has seats
+left returns `NOT_SOLD_OUT`; joining the same tier twice while already waiting
+or holding an offer returns `ALREADY_ON_WAITLIST`.
+
+List your offers, then accept an active offer before its `expiresAt`:
+
+```bash
+curl "$BASE/api/waitlist/offers" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+
+curl -X POST "$BASE/api/waitlist/offers/OFFER_ID/accept" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+An accepted offer becomes a pending booking with its own ten-minute payment
+hold. Expired offers release their held seats and pass the offer to the next
+attendee in FIFO order.
+
+## 9. Timed maintenance
+
+The server runs booking and waitlist-offer expiry checks every 30 seconds.
+The default booking hold is ten minutes; the default waitlist offer window is
+15 minutes. Tests call the maintenance job directly with an injected clock.

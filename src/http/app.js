@@ -4,9 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRouter } from './router.js';
 import { createMemoryRepository } from '../repositories/memory.js';
-import { createEventService } from '../services/eventService.js';
-import { createBookingService } from '../services/bookingService.js';
-import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
+import { createServices } from '../services/index.js';
 import { DomainError } from '../domain/errors.js';
 import { createAuthService } from '../services/authService.js';
 import { requireRole } from './guards.js';
@@ -42,13 +40,16 @@ function statusForError(error) {
   if (error?.code === 'UNAUTHENTICATED' || error?.code === 'INVALID_CREDENTIALS') return 401;
   if (error?.code === 'EMAIL_TAKEN') return 409;
   if (error?.code === 'SOLD_OUT' || error?.code === 'INVALID_STATE'
-    || error?.code === 'INVALID_TRANSITION' || error?.code === 'PAYMENT_DECLINED') return 409;
-  if (error?.code === 'ALREADY_CANCELLED') return 409;
+    || error?.code === 'INVALID_TRANSITION' || error?.code === 'PAYMENT_DECLINED'
+    || error?.code === 'ALREADY_CANCELLED' || error?.code === 'NOT_SOLD_OUT'
+    || error?.code === 'ALREADY_ON_WAITLIST' || error?.code === 'OFFER_EXPIRED'
+    || error?.code === 'BOOKING_EXPIRED' || error?.code === 'EVENT_STARTED'
+    || error?.code === 'REFUND_FAILED') return 409;
   if (error?.code === 'VALIDATION') return 400;
   return 500;
 }
 
-function registerApiRoutes(router, eventService, bookingService, authService, tokenSecret) {
+function registerApiRoutes(router, eventService, bookingService, waitlistService, authService, tokenSecret) {
   registerAuthRoutes(router, authService, tokenSecret);
   router.get('/openapi.json', async () => {
     const specificationPath = path.resolve(defaultPublicDir, '..', 'openapi.json');
@@ -103,6 +104,10 @@ function registerApiRoutes(router, eventService, bookingService, authService, to
     const user = requireRole('attendee')(request, tokenSecret);
     return bookingService.get(context.params.reference, user.id);
   });
+  router.get('/api/bookings/:reference/refund-preview', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return bookingService.refundPreview(context.params.reference, user.id);
+  });
   router.post('/api/bookings/:reference/pay', async (request, context) => {
     const user = requireRole('attendee')(request, tokenSecret);
     return bookingService.pay(context.params.reference, user.id, context.body ?? {});
@@ -110,6 +115,18 @@ function registerApiRoutes(router, eventService, bookingService, authService, to
   router.post('/api/bookings/:reference/cancel', async (request, context) => {
     const user = requireRole('attendee')(request, tokenSecret);
     return bookingService.cancel(context.params.reference, user.id);
+  });
+  router.post('/api/waitlist', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return waitlistService.join({ ...context.body, userId: user.id });
+  });
+  router.get('/api/waitlist/offers', async (request) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return waitlistService.listForUser(user.id);
+  });
+  router.post('/api/waitlist/offers/:id/accept', async (request, context) => {
+    const user = requireRole('attendee')(request, tokenSecret);
+    return waitlistService.accept(context.params.id, user.id);
   });
 }
 
@@ -179,14 +196,27 @@ export function createApp({
   repository,
   eventService,
   bookingService,
+  waitlistService,
   authService,
-  tokenSecret = process.env.JWT_SECRET
+  tokenSecret = process.env.JWT_SECRET,
+  services,
+  clock,
+  bookingHoldMs,
+  offerDurationMs,
+  paymentGateway
 } = {}) {
   const dataRepository = repository ?? createMemoryRepository();
-  const events = eventService ?? createEventService(dataRepository);
-  const bookings = bookingService ?? createBookingService(dataRepository, createMockPaymentGateway());
+  const serviceSet = services ?? createServices(dataRepository, {
+    ...(clock ? { clock } : {}),
+    ...(bookingHoldMs !== undefined ? { bookingHoldMs } : {}),
+    ...(offerDurationMs !== undefined ? { offerDurationMs } : {}),
+    ...(paymentGateway ? { paymentGateway } : {})
+  });
+  const events = eventService ?? serviceSet.events;
+  const bookings = bookingService ?? serviceSet.bookings;
+  const waitlist = waitlistService ?? serviceSet.waitlist;
   const auth = authService ?? createAuthService(dataRepository, { secret: tokenSecret });
-  registerApiRoutes(router, events, bookings, auth, tokenSecret);
+  registerApiRoutes(router, events, bookings, waitlist, auth, tokenSecret);
   router.get('/health', (_request, _context) => ({ status: 'ok' }));
 
   return async function app(request, response) {

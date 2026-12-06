@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from '../api.js';
+import { createBooking, getEvent, joinWaitlist, pay } from '../api.js';
 import { el, formatDate, formatPrice } from '../ui.js';
 
 const details = document.querySelector('#event-details');
@@ -67,7 +67,12 @@ async function handlePayment(event) {
 function tierCard(event, tier) {
   const soldOut = tier.available === 0;
   const quantityId = `quantity-${tier.id}`;
-  const form = el('form', { className: 'tier-card', onsubmit: (submitEvent) => handleBooking(submitEvent, event, tier) }, [
+  const form = el('form', {
+    className: 'tier-card',
+    onsubmit: (submitEvent) => soldOut
+      ? handleWaitlist(submitEvent, event, tier)
+      : handleBooking(submitEvent, event, tier)
+  }, [
     el('div', { className: 'tier-heading' }, [
       el('h3', { textContent: tier.name }),
       el('span', { className: soldOut ? 'sold-out' : 'availability', textContent: soldOut ? 'Sold out' : `${tier.available} seats left` })
@@ -75,11 +80,30 @@ function tierCard(event, tier) {
     el('p', { className: 'price', textContent: formatPrice(tier.priceCents) }),
     el('div', { className: 'field' }, [
       el('label', { for: quantityId, textContent: 'Quantity' }),
-      el('input', { id: quantityId, type: 'number', name: 'quantity', min: '1', max: String(Math.min(10, tier.available)), value: soldOut ? '0' : '1', disabled: soldOut ? '' : undefined, required: '' })
+      el('input', {
+        id: quantityId,
+        type: 'number',
+        name: 'quantity',
+        min: '1',
+        max: String(soldOut ? 10 : Math.min(10, tier.available)),
+        value: '1',
+        required: ''
+      })
     ]),
-    el('button', { className: 'button', type: 'submit', disabled: soldOut ? '' : undefined, textContent: soldOut ? 'Sold out' : 'Book tickets' })
+    el('button', { className: 'button', type: 'submit', textContent: soldOut ? 'Join waitlist' : 'Book tickets' })
   ]);
   return form;
+}
+
+async function handleWaitlist(event, eventData, tier) {
+  event.preventDefault();
+  const quantity = Number(new FormData(event.currentTarget).get('quantity'));
+  try {
+    await joinWaitlist({ eventId: eventData.id, tierId: tier.id, quantity });
+    status.textContent = 'You have joined the waitlist for this ticket tier.';
+  } catch (error) {
+    status.textContent = error.message;
+  }
 }
 
 async function handleBooking(event, eventData, tier) {

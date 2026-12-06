@@ -1,21 +1,58 @@
-import { cancelBooking, listMyBookings } from '../api.js';
+import {
+  acceptWaitlistOffer,
+  cancelBooking,
+  getRefundPreview,
+  listMyBookings,
+  listMyWaitlistOffers,
+  pay
+} from '../api.js';
 import { el, formatPrice } from '../ui.js';
 import { clearSession, getToken } from '../session.js';
 
 const list = document.querySelector('#ticket-list');
 const status = document.querySelector('#tickets-status');
+const offers = document.querySelector('#waitlist-offers');
 const logout = document.querySelector('#logout');
+let countdownTimers = [];
+
+function clearCountdowns() {
+  for (const timer of countdownTimers) clearInterval(timer);
+  countdownTimers = [];
+}
 
 function ticketCard(booking) {
   const actions = [];
   if (booking.status === 'PENDING') {
     actions.push(el('button', {
+      className: 'button',
+      type: 'button',
+      textContent: 'Pay with mock payment',
+      onclick: async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        status.textContent = 'Processing payment...';
+        try {
+          const paid = await pay(booking.reference);
+          await render();
+          status.textContent = `Payment complete. Booking ${paid.reference} is confirmed.`;
+        } catch (error) {
+          status.textContent = error.message;
+          button.disabled = false;
+        }
+      }
+    }));
+  }
+  if (booking.status === 'PENDING' || booking.status === 'PAID') {
+    actions.push(el('button', {
       className: 'button button-secondary',
       type: 'button',
       textContent: 'Cancel booking',
       onclick: async () => {
-        status.textContent = 'Cancelling booking...';
         try {
+          const preview = await getRefundPreview(booking.reference);
+          const message = `Cancel this booking? Refund: ${formatPrice(preview.refundCents)} (${preview.percentage}%).`;
+          if (!window.confirm(message)) return;
+          status.textContent = 'Cancelling booking...';
           await cancelBooking(booking.reference);
           await render();
         } catch (error) {
@@ -36,7 +73,45 @@ function ticketCard(booking) {
   ]);
 }
 
+function offerCard(offer) {
+  const countdown = el('p', { className: 'countdown', role: 'timer' });
+  const active = offer.status === 'OFFERED';
+  const updateCountdown = () => {
+    const seconds = Math.max(0, Math.ceil((Date.parse(offer.expiresAt) - Date.now()) / 1000));
+    countdown.textContent = seconds > 0
+      ? `Offer expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+      : 'Offer expired';
+  };
+  if (active) {
+    updateCountdown();
+    countdownTimers.push(setInterval(updateCountdown, 1000));
+  } else {
+    countdown.textContent = offer.status.toLowerCase();
+  }
+  const actions = active ? [el('button', {
+    className: 'button',
+    type: 'button',
+    textContent: 'Accept offer',
+    onclick: async () => {
+      try {
+        await acceptWaitlistOffer(offer.id);
+        await render();
+      } catch (error) {
+        status.textContent = error.message;
+        await render();
+      }
+    }
+  })] : [];
+  return el('article', { className: 'card ticket-card' }, [
+    el('h3', { textContent: `${offer.eventTitle} · ${offer.tierName}` }),
+    el('p', { textContent: `${offer.quantity} ticket${offer.quantity === 1 ? '' : 's'}` }),
+    countdown,
+    el('div', { className: 'action-row' }, actions)
+  ]);
+}
+
 async function render() {
+  clearCountdowns();
   if (!getToken()) {
     status.replaceChildren(
       document.createTextNode('Log in to see your tickets. '),
@@ -46,9 +121,12 @@ async function render() {
   }
   status.textContent = 'Loading your tickets...';
   try {
-    const bookings = await listMyBookings();
+    const [bookings, myOffers] = await Promise.all([listMyBookings(), listMyWaitlistOffers()]);
     list.replaceChildren(...bookings.map(ticketCard));
-    status.textContent = bookings.length ? `${bookings.length} booking${bookings.length === 1 ? '' : 's'}` : 'You have no bookings yet.';
+    offers.replaceChildren(...myOffers.map(offerCard));
+    status.textContent = bookings.length
+      ? `${bookings.length} booking${bookings.length === 1 ? '' : 's'}`
+      : 'You have no bookings yet.';
   } catch (error) {
     status.textContent = error.message;
   }

@@ -1,6 +1,6 @@
 # Event Ticketing architecture
 
-This document describes the project as it exists at the end of Build 7. The
+This document describes the project as it exists at the end of Build 8. The
 application is a plain JavaScript ES-module project for Node.js 22.13 or
 newer. It uses a SQLite repository, a role-protected REST API, and a browser
 frontend connected to the API.
@@ -22,13 +22,20 @@ src/
 ├── services/
 │   ├── authService.js                account and login use cases
 │   ├── eventService.js               event rules and search use cases
-│   └── bookingService.js             booking and payment use cases
+│   ├── bookingService.js             booking, cancellation and payment use cases
+│   ├── seatService.js                seat release and waitlist promotion
+│   ├── waitlistService.js            queue entries and timed offers
+│   └── index.js                      service composition
+├── jobs/
+│   └── maintenance.js                unpaid booking and offer expiry
 ├── lib/
 │   ├── password.js                   scrypt password hashes
 │   ├── token.js                      signed, expiring HS256 tokens
-│   └── mockPaymentGateway.js         mock payment adapter
+│   ├── clock.js                      injectable system clock
+│   └── mockPaymentGateway.js         mock charge and refund adapter
 ├── domain/
 │   ├── errors.js                     DomainError and error codes
+│   ├── refundPolicy.js                time-based refund calculation
 │   ├── ids.js                        secure IDs and booking references
 │   ├── waitlistQueue.js              linked-list FIFO queue
 │   ├── inventory.js                  events, tiers, bookings, and waitlists
@@ -62,6 +69,7 @@ test/
 ├── build-2.test.js                    domain and search tests
 ├── build-3.test.js                    state machine, router, and HTTP tests
 ├── build-4.test.js                    API booking and payment tests
+├── build-8.test.js                    refund, expiry and waitlist tests
 ├── build-7.test.js                    authentication and authorization tests
 ├── event-api-extra.test.js            event viewing and unpublishing tests
 └── oversell.test.js                   concurrent SQLite reservation test
@@ -121,8 +129,12 @@ flowchart TD
 erDiagram
   EVENT ||--o{ TICKET_TIER : has
   EVENT ||--o{ BOOKING : receives
+  EVENT ||--o{ WAITLIST_ENTRY : queues
   USER ||--o{ EVENT : organizes
   TICKET_TIER ||--o{ BOOKING : contains
+  TICKET_TIER ||--o{ WAITLIST_ENTRY : queues
+  USER ||--o{ WAITLIST_ENTRY : joins
+  WAITLIST_ENTRY ||--o| WAITLIST_OFFER : receives
   EVENT {
     string id
     string organizer_id
@@ -150,6 +162,24 @@ erDiagram
     integer quantity
     integer total_cents
     string status
+    integer refund_cents
+    string expires_at
+  }
+  WAITLIST_ENTRY {
+    string id
+    string event_id
+    string tier_id
+    string user_id
+    integer quantity
+    string status
+    string joined_at
+  }
+  WAITLIST_OFFER {
+    string id
+    string entry_id
+    string status
+    string offered_at
+    string expires_at
   }
   USER ||--o{ BOOKING : makes
   USER {
@@ -179,12 +209,19 @@ erDiagram
 - New events store their organizer ID. Organizer routes only allow the owner
   to manage an event. Attendees can list, view, pay, or cancel only their own
   bookings; another user's booking is reported as `NOT_FOUND`.
-- The linked-list waitlist exists only in the in-memory domain model and
-  terminal demo. It is not persisted in SQLite or exposed as an API route.
+- Build 8 waitlist entries and timed offers are stored in SQLite. An active
+  offer reserves seats by increasing the tier's `sold` count; accepting turns
+  that reservation into a pending booking without reserving those seats twice.
+- Booking creation records an `expiresAt` (ten minutes by default); paid bookings are
+  excluded from expiry. Cancellation and maintenance first compare-and-set
+  the booking status, then release seats once and promote the waitlist.
+- Paid cancellation uses the event start time to calculate a 100%, 50%, or
+  0% mock refund. A refund greater than zero moves the booking to `REFUNDED`;
+  a zero-refund cancellation ends in `CANCELLED`.
 - Booking creation rejects events that are not `PUBLISHED`.
-- The SQLite booking statuses are `PENDING`, `PAID`, and `CANCELLED`.
-  Refund, expiry, and check-in statuses exist in the separate state-machine
-  contract but are not implemented as services.
+- SQLite booking statuses include `PENDING`, `PAID`, `CANCELLED`, and
+  `REFUNDED`. Expired unpaid bookings are marked `CANCELLED` with `expiredAt`
+  so later payment attempts return `BOOKING_EXPIRED`.
 
 ## Booking life cycle
 
@@ -207,11 +244,12 @@ a move is allowed, while `assertTransition(from, to)` throws a
 `DomainError` with `INVALID_TRANSITION` for an illegal move. `cancelled`,
 `refunded`, and `checked_in` are final states.
 
-The inventory and SQLite implementations currently use the booking status
-values `PENDING`, `PAID`, and `CANCELLED`; the state machine provides the
-lowercase lifecycle contract for later refund, expiry, and check-in services.
+The SQLite repository uses the uppercase status values in the data model. The
+state machine provides the lowercase lifecycle contract; Build 8 uses its
+transitions alongside repository compare-and-set updates for cancellation and
+payment.
 
-## HTTP behavior delivered through Build 7
+## HTTP behavior delivered through Build 8
 
 | Request | Current result |
 |---|---|
@@ -231,7 +269,11 @@ lowercase lifecycle contract for later refund, expiry, and check-in services.
 | `GET /api/bookings` | Lists the current attendee's bookings |
 | `GET /api/bookings/:reference` | Views an owned booking |
 | `POST /api/bookings/:reference/pay` | Owner pays with the mock gateway |
-| `POST /api/bookings/:reference/cancel` | Owner cancels an unpaid booking |
+| `GET /api/bookings/:reference/refund-preview` | Owner previews the policy refund |
+| `POST /api/bookings/:reference/cancel` | Owner cancels a pending or paid booking; paid bookings receive the policy refund |
+| `POST /api/waitlist` | Attendee joins a sold-out tier in FIFO order |
+| `GET /api/waitlist/offers` | Lists the attendee's waitlist offers |
+| `POST /api/waitlist/offers/:id/accept` | Accepts an active offer and creates a pending booking |
 | `GET /openapi.json` | Returns the OpenAPI specification |
 | Unknown `/api/...` path | JSON `404` with `{ "error": { "code", "message" } }` |
 | Invalid JSON request body | JSON `400` with the same error shape |
@@ -240,6 +282,10 @@ lowercase lifecycle contract for later refund, expiry, and check-in services.
 
 All unexpected server errors return a generic JSON `500` response. Stack
 traces are not sent to clients.
+
+The server runs the maintenance job every 30 seconds. The job expires unpaid
+holds and waitlist offers using the injected clock. The default unpaid hold
+is 10 minutes and the default offer window is 15 minutes.
 
 The browser stores the bearer token and sends it in the `Authorization`
 header for protected API requests. The static pages themselves remain
