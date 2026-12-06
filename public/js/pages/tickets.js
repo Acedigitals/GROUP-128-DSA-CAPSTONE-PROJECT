@@ -22,6 +22,12 @@ function clearCountdowns() {
 
 function ticketCard(booking) {
   const actions = [];
+  const ticketCode = booking.status === 'PAID' && booking.ticketCode
+    ? [
+      el('p', { className: 'muted', textContent: 'Ticket check-in code (show this to staff):' }),
+      el('code', { className: 'ticket-code', textContent: booking.ticketCode })
+    ]
+    : [];
   if (booking.status === 'PENDING') {
     actions.push(el('button', {
       className: 'button',
@@ -69,6 +75,7 @@ function ticketCard(booking) {
     el('p', { textContent: `${booking.tierName} · ${booking.quantity} ticket${booking.quantity === 1 ? '' : 's'}` }),
     el('p', { textContent: `Reference: ${booking.reference}` }),
     el('p', { className: 'price', textContent: formatPrice(booking.totalCents) }),
+    ...ticketCode,
     el('div', { className: 'action-row' }, actions)
   ]);
 }

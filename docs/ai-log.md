@@ -342,3 +342,31 @@
   Build 6 checkout countdown) and a 15-minute waitlist offer window. Both are
   injectable when creating services. The server checks for expirations every
   30 seconds.
+
+## Build 9: Signed tickets, staff check-in, and security
+
+- **What I asked:** Implement signed ticket codes, staff-only check-in with
+  single-use concurrent handling, security headers, per-IP rate limits, CI,
+  secret configuration, documentation, and the required tests.
+- **What came back:** Ticket codes are HMAC-SHA256 signed with a dedicated
+  environment secret and contain only a booking reference and issue time.
+  Staff check-in verifies the code and event, then uses a conditional atomic
+  SQLite update to admit one scan. Login and check-in have per-IP rate limits;
+  security headers and a Node 22 GitHub Actions workflow were added.
+- **What was wrong:** The Build 9 prompt expected the vendored
+  `public/js/qr.js`, but it is absent from the workspace and Git history. The
+  user confirmed it is unavailable and asked to ignore it. I did not invent or
+  install a replacement encoder; the attendee page displays a signed code for
+  staff to paste, so QR image rendering remains unfinished.
+- **What I changed:** Added `.env.example` and `.gitignore` rules for secrets
+  and local database files, added the staff check-in page and API, added
+  migration support for checked-in bookings, removed the existing inline
+  script from the API docs page, and updated API/security documentation.
+- **Validation:** The Build 9 tests cover signed-token payload privacy and
+  forgery, invalid and cancelled tickets, duplicate scans with the first-use
+  time, role enforcement, simultaneous SQLite scans, rate limits, response
+  security headers, and database migration. The final `npm test` run passes all
+  53 tests, `node --check` passes for 55 JavaScript files, the OpenAPI paths and
+  schemas validate, and `git diff --check` passes. These local checks ran on
+  Node 24.21.0; the new GitHub Actions workflow is configured for Node 22 but
+  has not yet run remotely.

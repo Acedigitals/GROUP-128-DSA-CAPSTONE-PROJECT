@@ -31,6 +31,10 @@
     {
       "name": "Authentication",
       "description": "Signup, login, and the current account"
+    },
+    {
+      "name": "Check-in",
+      "description": "Staff-only ticket admission"
     }
   ],
   "paths": {
@@ -108,7 +112,8 @@
             }
           },
           "400": { "$ref": "#/components/responses/ValidationError" },
-          "401": { "$ref": "#/components/responses/UnauthenticatedError" }
+          "401": { "$ref": "#/components/responses/UnauthenticatedError" },
+          "429": { "description": "Too many login attempts from this IP" }
         }
       }
     },
@@ -581,144 +586,123 @@
     },
     "/api/bookings/{reference}/cancel": {
       "post": {
-        "tags": [
-          "Bookings"
-        ],
-        "summary": "Cancel an unpaid booking",
+        "tags": ["Bookings"],
+        "summary": "Cancel a booking",
         "operationId": "cancelBooking",
         "security": [{ "bearerAuth": [] }],
-        "parameters": [
-          { "$ref": "#/components/parameters/BookingReference" }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/BookingReference" }],
         "responses": {
           "200": {
             "description": "Booking cancelled",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Booking" } } }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/bookings/{reference}/refund-preview": {
+      "get": {
+        "tags": ["Bookings"],
+        "summary": "Preview the refund before cancelling",
+        "operationId": "getRefundPreview",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookingReference" }],
+        "responses": {
+          "200": {
+            "description": "Refund amount in whole cents",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundPreview" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/waitlist": {
+      "post": {
+        "tags": ["Waitlist"],
+        "summary": "Join a sold-out ticket tier waitlist",
+        "operationId": "joinWaitlist",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JoinWaitlistRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Waitlist entry created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WaitlistEntry" } } }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthenticatedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/waitlist/offers": {
+      "get": {
+        "tags": ["Waitlist"],
+        "summary": "List the current attendee's offers",
+        "operationId": "listMyWaitlistOffers",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Offers belonging to the authenticated attendee",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Booking"
-                }
-              }
-            },
-            "/api/bookings/{reference}/refund-preview": {
-              "get": {
-                "tags": ["Bookings"],
-                "summary": "Preview the refund before cancelling",
-                "operationId": "getRefundPreview",
-                "security": [{ "bearerAuth": [] }],
-                "parameters": [
-                  { "$ref": "#/components/parameters/BookingReference" }
-                ],
-                "responses": {
-                  "200": {
-                    "description": "Refund amount in whole cents",
-                    "content": {
-                      "application/json": {
-                        "schema": { "$ref": "#/components/schemas/RefundPreview" }
-                      }
-                    }
-                  },
-                  "404": { "$ref": "#/components/responses/NotFoundError" },
-                  "409": { "$ref": "#/components/responses/ConflictError" }
-                }
-              }
-            },
-            "/api/waitlist": {
-              "post": {
-                "tags": ["Waitlist"],
-                "summary": "Join a sold-out ticket tier waitlist",
-                "operationId": "joinWaitlist",
-                "security": [{ "bearerAuth": [] }],
-                "requestBody": {
-                  "required": true,
-                  "content": {
-                    "application/json": {
-                      "schema": { "$ref": "#/components/schemas/JoinWaitlistRequest" }
-                    }
-                  }
-                },
-                "responses": {
-                  "200": {
-                    "description": "Waitlist entry created",
-                    "content": {
-                      "application/json": {
-                        "schema": { "$ref": "#/components/schemas/WaitlistEntry" }
-                      }
-                    }
-                  },
-                  "400": { "$ref": "#/components/responses/ValidationError" },
-                  "401": { "$ref": "#/components/responses/UnauthenticatedError" },
-                  "403": { "$ref": "#/components/responses/ForbiddenError" },
-                  "409": { "$ref": "#/components/responses/ConflictError" }
-                }
-              }
-            },
-            "/api/waitlist/offers": {
-              "get": {
-                "tags": ["Waitlist"],
-                "summary": "List the current attendee's offers",
-                "operationId": "listMyWaitlistOffers",
-                "security": [{ "bearerAuth": [] }],
-                "responses": {
-                  "200": {
-                    "description": "Offers belonging to the authenticated attendee",
-                    "content": {
-                      "application/json": {
-                        "schema": {
-                          "type": "array",
-                          "items": { "$ref": "#/components/schemas/WaitlistOffer" }
-                        }
-                      }
-                    }
-                  },
-                  "401": { "$ref": "#/components/responses/UnauthenticatedError" },
-                  "403": { "$ref": "#/components/responses/ForbiddenError" }
-                }
-              }
-            },
-            "/api/waitlist/offers/{id}/accept": {
-              "post": {
-                "tags": ["Waitlist"],
-                "summary": "Accept an active waitlist offer",
-                "operationId": "acceptWaitlistOffer",
-                "security": [{ "bearerAuth": [] }],
-                "parameters": [
-                  {
-                    "name": "id",
-                    "in": "path",
-                    "required": true,
-                    "schema": { "type": "string" }
-                  }
-                ],
-                "responses": {
-                  "200": {
-                    "description": "Pending booking created from the held seats",
-                    "content": {
-                      "application/json": {
-                        "schema": { "$ref": "#/components/schemas/Booking" }
-                      }
-                    }
-                  },
-                  "401": { "$ref": "#/components/responses/UnauthenticatedError" },
-                  "403": { "$ref": "#/components/responses/ForbiddenError" },
-                  "404": { "$ref": "#/components/responses/NotFoundError" },
-                  "409": { "$ref": "#/components/responses/ConflictError" }
-                }
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/WaitlistOffer" } }
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
+          "401": { "$ref": "#/components/responses/UnauthenticatedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" }
+        }
+      }
+    },
+    "/api/waitlist/offers/{id}/accept": {
+      "post": {
+        "tags": ["Waitlist"],
+        "summary": "Accept an active waitlist offer",
+        "operationId": "acceptWaitlistOffer",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending booking created from the held seats",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Booking" } } }
           },
-          "403": {
-            "$ref": "#/components/responses/ForbiddenError"
+          "401": { "$ref": "#/components/responses/UnauthenticatedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/checkin": {
+      "post": {
+        "tags": ["Check-in"],
+        "summary": "Check in a paid ticket",
+        "operationId": "checkInTicket",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckinRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Ticket admitted",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckinResponse" } } }
           },
-          "404": {
-            "$ref": "#/components/responses/NotFoundError"
-          },
-          "409": {
-            "$ref": "#/components/responses/ConflictError"
-          }
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthenticatedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "409": { "$ref": "#/components/responses/ConflictError" },
+          "429": { "description": "Too many check-in attempts from this IP" }
         }
       }
     }
@@ -1078,7 +1062,8 @@
               "PENDING",
               "PAID",
               "CANCELLED",
-              "REFUNDED"
+              "REFUNDED",
+              "CHECKED_IN"
             ]
           },
           "createdAt": {
@@ -1109,7 +1094,34 @@
           "refundedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "checkedInAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticketCode": {
+            "type": "string",
+            "description": "Signed code is included only for paid bookings and contains no personal data."
           }
+        }
+      },
+      "CheckinRequest": {
+        "type": "object",
+        "required": ["eventId", "code"],
+        "properties": {
+          "eventId": { "type": "string", "minLength": 1 },
+          "code": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      },
+      "CheckinResponse": {
+        "type": "object",
+        "required": ["bookingReference", "eventId", "status", "checkedInAt"],
+        "properties": {
+          "bookingReference": { "type": "string" },
+          "eventId": { "type": "string" },
+          "status": { "type": "string", "enum": ["CHECKED_IN"] },
+          "checkedInAt": { "type": "string", "format": "date-time" }
         }
       },
       "RefundPreview": {

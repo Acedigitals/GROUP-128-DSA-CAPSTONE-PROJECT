@@ -36,14 +36,15 @@ CREATE TABLE IF NOT EXISTS bookings (
   user_id TEXT NOT NULL REFERENCES users(id),
   quantity INTEGER NOT NULL CHECK (quantity >= 1 AND quantity <= 10),
   total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
-  status TEXT NOT NULL CHECK (status IN ('PENDING', 'PAID', 'CANCELLED', 'REFUNDED')),
+  status TEXT NOT NULL CHECK (status IN ('PENDING', 'PAID', 'CANCELLED', 'REFUNDED', 'CHECKED_IN')),
   created_at TEXT NOT NULL,
   expires_at TEXT,
   paid_at TEXT,
   cancelled_at TEXT,
   expired_at TEXT,
   refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (refund_cents >= 0),
-  refunded_at TEXT
+  refunded_at TEXT,
+  checked_in_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS waitlist_entries (

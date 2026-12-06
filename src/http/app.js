@@ -9,6 +9,9 @@ import { DomainError } from '../domain/errors.js';
 import { createAuthService } from '../services/authService.js';
 import { requireRole } from './guards.js';
 import { registerAuthRoutes } from '../routes/auth.js';
+import { registerCheckinRoutes } from '../routes/checkin.js';
+import { applySecurityHeaders } from './securityHeaders.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
 
 const defaultPublicDir = path.resolve(fileURLToPath(new URL('../../public', import.meta.url)));
 
@@ -44,13 +47,14 @@ function statusForError(error) {
     || error?.code === 'ALREADY_CANCELLED' || error?.code === 'NOT_SOLD_OUT'
     || error?.code === 'ALREADY_ON_WAITLIST' || error?.code === 'OFFER_EXPIRED'
     || error?.code === 'BOOKING_EXPIRED' || error?.code === 'EVENT_STARTED'
-    || error?.code === 'REFUND_FAILED') return 409;
-  if (error?.code === 'VALIDATION') return 400;
+    || error?.code === 'REFUND_FAILED' || error?.code === 'DUPLICATE_CHECKIN') return 409;
+  if (error?.code === 'VALIDATION' || error?.code === 'INVALID') return 400;
   return 500;
 }
 
-function registerApiRoutes(router, eventService, bookingService, waitlistService, authService, tokenSecret) {
+function registerApiRoutes(router, eventService, bookingService, waitlistService, authService, checkinService, tokenSecret) {
   registerAuthRoutes(router, authService, tokenSecret);
+  registerCheckinRoutes(router, checkinService, tokenSecret);
   router.get('/openapi.json', async () => {
     const specificationPath = path.resolve(defaultPublicDir, '..', 'openapi.json');
     return JSON.parse(await fs.readFile(specificationPath, 'utf8'));
@@ -198,11 +202,14 @@ export function createApp({
   bookingService,
   waitlistService,
   authService,
+  checkinService,
   tokenSecret = process.env.JWT_SECRET,
+  ticketTokenSecret = process.env.TICKET_TOKEN_SECRET,
   services,
   clock,
   bookingHoldMs,
   offerDurationMs,
+  rateLimits,
   paymentGateway
 } = {}) {
   const dataRepository = repository ?? createMemoryRepository();
@@ -210,18 +217,34 @@ export function createApp({
     ...(clock ? { clock } : {}),
     ...(bookingHoldMs !== undefined ? { bookingHoldMs } : {}),
     ...(offerDurationMs !== undefined ? { offerDurationMs } : {}),
+    ticketTokenSecret,
     ...(paymentGateway ? { paymentGateway } : {})
   });
   const events = eventService ?? serviceSet.events;
   const bookings = bookingService ?? serviceSet.bookings;
   const waitlist = waitlistService ?? serviceSet.waitlist;
+  const checkin = checkinService ?? serviceSet.checkin;
   const auth = authService ?? createAuthService(dataRepository, { secret: tokenSecret });
-  registerApiRoutes(router, events, bookings, waitlist, auth, tokenSecret);
+  registerApiRoutes(router, events, bookings, waitlist, auth, checkin, tokenSecret);
   router.get('/health', (_request, _context) => ({ status: 'ok' }));
+  const limits = {
+    login: createRateLimiter(rateLimits?.login ?? { limit: 10, windowMs: 15 * 60 * 1000 }),
+    checkin: createRateLimiter(rateLimits?.checkin ?? { limit: 30, windowMs: 60 * 1000 })
+  };
 
   return async function app(request, response) {
+    applySecurityHeaders(response);
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      if (request.method === 'POST'
+        && (url.pathname === '/api/auth/login' || url.pathname === '/api/checkin')) {
+        const limiter = url.pathname === '/api/auth/login' ? limits.login : limits.checkin;
+        const ip = request.socket?.remoteAddress ?? 'unknown';
+        if (!limiter.consume(ip)) {
+          sendError(response, 429, 'RATE_LIMITED', 'Too many attempts. Please try again later.');
+          return;
+        }
+      }
       let body = null;
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         try {

@@ -1,9 +1,10 @@
-# Build 7 API examples
+# Build 7-9 API examples
 
-Start the server with a private token-signing secret of at least 32 characters:
+Start the server with two different private secrets, each at least 32 characters:
 
 ```powershell
 $env:JWT_SECRET = "replace-this-with-a-long-random-secret-at-least-32-chars"
+$env:TICKET_TOKEN_SECRET = "use-a-different-long-random-ticket-secret"
 npm start
 ```
 
@@ -152,3 +153,25 @@ attendee in FIFO order.
 The server runs booking and waitlist-offer expiry checks every 30 seconds.
 The default booking hold is ten minutes; the default waitlist offer window is
 15 minutes. Tests call the maintenance job directly with an injected clock.
+
+## 10. Staff check-in
+
+Only a staff account can check in a ticket. Create one with the `staff` role,
+then copy its bearer token from the signup response. For every paid booking,
+`GET /api/bookings` includes a signed `ticketCode` containing only the booking
+reference and issue time. Paste that code into `/checkin.html`, choose the
+event, and submit it. The API request has this shape:
+
+```bash
+curl -X POST "$BASE/api/checkin" \
+  -H "content-type: application/json" \
+  -H "authorization: Bearer $STAFF_TOKEN" \
+  -d "{\"eventId\":\"$EVENT_ID\",\"code\":\"$TICKET_CODE\"}"
+```
+
+A valid paid ticket is admitted once. A forged, cancelled, refunded, or
+wrong-event code returns `INVALID`; a repeated scan returns
+`DUPLICATE_CHECKIN` and includes the first check-in time. Login attempts are
+limited to 10 per 15 minutes per IP; check-in attempts are limited to 30 per
+minute per IP. The QR encoder requested for Build 9 is not present, so this
+build currently uses copied ticket codes rather than QR images.

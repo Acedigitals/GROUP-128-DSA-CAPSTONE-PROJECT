@@ -2,6 +2,7 @@ import { DomainError } from '../domain/errors.js';
 import { assertTransition } from '../domain/bookingStateMachine.js';
 import { calculateRefund } from '../domain/refundPolicy.js';
 import { systemClock } from '../lib/clock.js';
+import { signTicketToken } from '../lib/ticketToken.js';
 import { DEFAULT_BOOKING_HOLD_MS } from '../jobs/maintenance.js';
 import { createSeatService } from './seatService.js';
 
@@ -31,7 +32,8 @@ function requireRepository(repository) {
 export function createBookingService(repository, paymentGateway, {
   clock = systemClock,
   bookingHoldMs = DEFAULT_BOOKING_HOLD_MS,
-  seatService = createSeatService(repository)
+  seatService = createSeatService(repository),
+  ticketTokenSecret
 } = {}) {
   requireRepository(repository);
   if (!paymentGateway || typeof paymentGateway.charge !== 'function'
@@ -108,7 +110,17 @@ export function createBookingService(repository, paymentGateway, {
     async listForUser(userId) {
       const owner = requireText(userId, 'userId');
       const bookings = await repository.listBookingsByUser(owner);
-      return Promise.all(bookings.map(bookingWithDetails));
+      return Promise.all(bookings.map(async (booking) => {
+        const details = await bookingWithDetails(booking);
+        if (booking.status !== 'PAID') return details;
+        return {
+          ...details,
+          ticketCode: signTicketToken(booking.reference, {
+            secret: ticketTokenSecret,
+            now: clock.now()
+          })
+        };
+      }));
     },
 
     async refundPreview(reference, userId) {
