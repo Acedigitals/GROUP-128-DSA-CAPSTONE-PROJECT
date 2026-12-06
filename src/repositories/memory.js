@@ -190,6 +190,14 @@ export function createMemoryRepository() {
       return cloneBooking(booking);
     },
 
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.eventId !== eventId || booking.status !== 'PAID') return undefined;
+      booking.status = 'CHECKED_IN';
+      booking.checkedInAt = checkedInAt;
+      return cloneBooking(booking);
+    },
+
     async listBookingsByStatus(status) {
       return [...bookings.values()].filter((booking) => booking.status === status).map(cloneBooking);
     },

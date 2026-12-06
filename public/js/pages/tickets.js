@@ -15,6 +15,46 @@ const offers = document.querySelector('#waitlist-offers');
 const logout = document.querySelector('#logout');
 let countdownTimers = [];
 
+function createTicketQr(code, reference) {
+  if (typeof window.qrcode !== 'function') {
+    throw new Error('The local ticket QR encoder could not be loaded.');
+  }
+  const qr = window.qrcode(0, 'M');
+  qr.addData(code);
+  qr.make();
+
+  const moduleCount = qr.getModuleCount();
+  const quietZone = 4;
+  const cellSize = 6;
+  const dimension = (moduleCount + quietZone * 2) * cellSize;
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('This browser cannot render ticket QR codes.');
+
+  canvas.width = dimension;
+  canvas.height = dimension;
+  canvas.className = 'ticket-qr';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', `QR code for booking ${reference}`);
+
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, dimension, dimension);
+  context.fillStyle = '#000';
+  for (let row = 0; row < moduleCount; row += 1) {
+    for (let column = 0; column < moduleCount; column += 1) {
+      if (qr.isDark(row, column)) {
+        context.fillRect(
+          (column + quietZone) * cellSize,
+          (row + quietZone) * cellSize,
+          cellSize,
+          cellSize
+        );
+      }
+    }
+  }
+  return canvas;
+}
+
 function clearCountdowns() {
   for (const timer of countdownTimers) clearInterval(timer);
   countdownTimers = [];
@@ -22,6 +62,13 @@ function clearCountdowns() {
 
 function ticketCard(booking) {
   const actions = [];
+  const ticketCode = booking.status === 'PAID' && booking.ticketCode
+    ? [
+      el('p', { className: 'muted', textContent: 'Show this QR code to staff, or use the copyable code below:' }),
+      createTicketQr(booking.ticketCode, booking.reference),
+      el('code', { className: 'ticket-code', textContent: booking.ticketCode })
+    ]
+    : [];
   if (booking.status === 'PENDING') {
     actions.push(el('button', {
       className: 'button',
@@ -69,6 +116,7 @@ function ticketCard(booking) {
     el('p', { textContent: `${booking.tierName} · ${booking.quantity} ticket${booking.quantity === 1 ? '' : 's'}` }),
     el('p', { textContent: `Reference: ${booking.reference}` }),
     el('p', { className: 'price', textContent: formatPrice(booking.totalCents) }),
+    ...ticketCode,
     el('div', { className: 'action-row' }, actions)
   ]);
 }

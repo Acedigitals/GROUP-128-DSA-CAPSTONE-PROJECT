@@ -41,7 +41,8 @@ function bookingFromRow(row) {
     ...(row.cancelled_at ? { cancelledAt: row.cancelled_at } : {}),
     ...(row.expired_at ? { expiredAt: row.expired_at } : {}),
     refundCents: row.refund_cents ?? 0,
-    ...(row.refunded_at ? { refundedAt: row.refunded_at } : {})
+    ...(row.refunded_at ? { refundedAt: row.refunded_at } : {}),
+    ...(row.checked_in_at ? { checkedInAt: row.checked_in_at } : {})
   };
 }
 
@@ -274,6 +275,17 @@ export function createSqliteRepository(database) {
         `UPDATE bookings SET ${updates.map(([, column]) => `${column} = ?`).join(', ')} WHERE reference = ? AND status = ?`
       ).run(...updates.map(([key]) => changes[key]), reference, expectedStatus);
       return result.changes === 1 ? this.getBooking(reference) : undefined;
+    },
+
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const result = database.prepare(
+        `UPDATE bookings
+         SET status = 'CHECKED_IN', checked_in_at = ?
+         WHERE reference = ? AND event_id = ? AND status = 'PAID'`
+      ).run(checkedInAt, reference, eventId);
+      return result.changes === 1
+        ? { reference, eventId, status: 'CHECKED_IN', checkedInAt }
+        : undefined;
     },
 
     async listBookingsByStatus(status) {
