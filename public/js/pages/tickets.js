@@ -3,7 +3,8 @@ import {
   cancelBooking,
   getRefundPreview,
   listMyBookings,
-  listMyWaitlistOffers
+  listMyWaitlistOffers,
+  pay
 } from '../api.js';
 import { el, formatPrice } from '../ui.js';
 import { clearSession, getToken } from '../session.js';
@@ -21,6 +22,26 @@ function clearCountdowns() {
 
 function ticketCard(booking) {
   const actions = [];
+  if (booking.status === 'PENDING') {
+    actions.push(el('button', {
+      className: 'button',
+      type: 'button',
+      textContent: 'Pay with mock payment',
+      onclick: async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        status.textContent = 'Processing payment...';
+        try {
+          const paid = await pay(booking.reference);
+          await render();
+          status.textContent = `Payment complete. Booking ${paid.reference} is confirmed.`;
+        } catch (error) {
+          status.textContent = error.message;
+          button.disabled = false;
+        }
+      }
+    }));
+  }
   if (booking.status === 'PENDING' || booking.status === 'PAID') {
     actions.push(el('button', {
       className: 'button button-secondary',
