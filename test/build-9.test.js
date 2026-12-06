@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createDatabase } from '../src/db/connection.js';
@@ -121,6 +122,20 @@ test('ticket tokens contain only the booking reference and issued-at time', () =
     secret: TICKET_SECRET,
     now: START
   }), { code: 'INVALID' });
+});
+
+test('vendored QR encoder renders the signed ticket payload', () => {
+  const qrContext = {};
+  const encoder = readFileSync(new URL('../public/js/qr.js', import.meta.url), 'utf8');
+  runInNewContext(encoder, qrContext, { timeout: 1000 });
+
+  const code = signTicketToken('BK-ABCD-EFGH', { secret: TICKET_SECRET, now: START });
+  const qr = qrContext.qrcode(0, 'M');
+  qr.addData(code);
+  qr.make();
+
+  assert.ok(qr.getModuleCount() >= 21);
+  assert.equal(typeof qr.isDark(0, 0), 'boolean');
 });
 
 test('staff check-in admits a paid ticket once and reports the first use time on duplicates', async () => {

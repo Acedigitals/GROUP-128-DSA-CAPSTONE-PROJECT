@@ -370,3 +370,15 @@
   schemas validate, and `git diff --check` passes. These local checks ran on
   Node 24.21.0; the new GitHub Actions workflow is configured for Node 22 but
   has not yet run remotely.
+
+### Build 9 follow-up: QR tickets
+
+- **What I asked:** Complete QR image rendering while following the rule to use
+  the local `public/js/qr.js` encoder without adding a package or putting
+  personal data in the QR.
+- **What came back:** A locally vendored, MIT-licensed QR encoder renders a
+  code for each paid booking. The QR contains only the existing signed ticket
+  token; the copyable code remains available for staff entry.
+- **What changed:** Added the encoder and its license, loaded it as a local
+  script on the tickets page, and rendered its matrix to an accessible canvas.
+  Updated security and API docs to reflect that QR rendering is implemented.

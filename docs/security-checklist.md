@@ -10,4 +10,4 @@
 - [ ] Run `npm test` locally and rely on the CI workflow for every push and pull request.
 - [ ] Payments and refunds are simulated by the mock gateway; no real payment processing is configured.
 
-The QR encoder specified for Build 9 is not present in this repository. Paid ticket codes can be copied into the staff check-in form, but QR image rendering is not implemented.
+The QR encoder is vendored locally at `public/js/qr.js` under its MIT license; no package or external service is used. Each paid ticket's QR encodes only its signed booking token, which contains no name or email.

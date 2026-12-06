@@ -173,5 +173,5 @@ A valid paid ticket is admitted once. A forged, cancelled, refunded, or
 wrong-event code returns `INVALID`; a repeated scan returns
 `DUPLICATE_CHECKIN` and includes the first check-in time. Login attempts are
 limited to 10 per 15 minutes per IP; check-in attempts are limited to 30 per
-minute per IP. The QR encoder requested for Build 9 is not present, so this
-build currently uses copied ticket codes rather than QR images.
+minute per IP. Paid bookings display a QR code as well as a copyable signed
+ticket code.
