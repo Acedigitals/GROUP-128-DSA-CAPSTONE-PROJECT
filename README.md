@@ -4,6 +4,13 @@
 
 This repository contains a full-stack event ticketing platform built over nine weekly Build sessions. The project explores three difficult problems: preventing ticket overselling, applying refunds consistently, and offering released seats to waitlisted attendees.
 
+## Contributors
+
+- **Olawale isreal feranmi** — Team lead
+- **Taribo Samuel Nyeduko** — Member
+- **Ugwuoke Jennifer Chizaram** — Member
+- **Chiemenam Maureen Nkechinyere** — Member
+
 ## The three hard problems
 
 1. **Overselling.** One ticket is left and fifty people press Buy at the same moment. Exactly one of them must get it.
@@ -71,14 +78,24 @@ For every Build class, work on a branch named `build-N` (for example `build-2`),
 
 ## Run the current application
 
-Use Node.js 22.13 or newer. From the project root, run the tests:
+### 1. Install Node.js and get the project
 
-```powershell
+Install Node.js 22.13 or newer from [nodejs.org](https://nodejs.org/). npm is included with Node.js. Then clone the repository and enter its folder:
+
+```bash
+git clone https://github.com/Acedigitals/GROUP-128-DSA-CAPSTONE-PROJECT.git
+cd GROUP-128-DSA-CAPSTONE-PROJECT
 node --version
 npm test
 ```
 
-The server requires two different secrets, each at least 32 characters. Generate them in the same PowerShell terminal where you will run the server:
+The version command should report v22.13.0 or newer. The test command runs the automated test suite. No `npm install` is needed because the project has no npm package dependencies.
+
+### 2. Set local secrets and start the server
+
+The server needs two different secrets, each at least 32 characters. Generate them in the terminal you will use to run the server, and keep that terminal open. These are local development secrets, not production credentials.
+
+**Windows PowerShell:**
 
 ```powershell
 $env:JWT_SECRET = (node -p "require('node:crypto').randomBytes(32).toString('hex')").Trim()
@@ -86,15 +103,59 @@ $env:TICKET_TOKEN_SECRET = (node -p "require('node:crypto').randomBytes(32).toSt
 npm start
 ```
 
-No `npm install` is required. Keep these secrets out of Git and do not use the example commands to set production secrets. The server will print its port when it starts; by default, open [http://localhost:3000](http://localhost:3000).
+**macOS or Linux (Bash):**
 
-To try the main flow, create an organizer account, create an event with a ticket tier and publish it. Create an attendee account, book a ticket and complete mock payment; the paid ticket and QR code appear on `/tickets.html`. Create or use a staff account and open `/checkin.html` to select the event and enter the signed code. A second check-in is rejected as a duplicate. The staff page does not scan with a device camera.
+```bash
+export JWT_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')"
+export TICKET_TOKEN_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')"
+npm start
+```
 
-The signup flow supports attendee, organizer, and staff roles for this course project. A production system should restrict who can create privileged accounts.
+The server prints its port when it starts. By default, open [http://localhost:3000](http://localhost:3000). To use another port if 3000 is already in use, stop the server and restart with `PORT=3001 npm start` (macOS/Linux) or `$env:PORT = '3001'; npm start` (PowerShell).
 
-## Build 1: run it
+### 3. Try the application in your browser
 
-Build 1 is the domain core: the rules of booking, running in the terminal. There is no website, API or database yet. Those arrive in later builds.
+1. Open [http://localhost:3000/login.html](http://localhost:3000/login.html), create an account using a valid email and a password of at least eight characters, and select **Organizer**.
+2. Open [http://localhost:3000/organizer.html](http://localhost:3000/organizer.html). Create an event with a future date and time. In the event card, add a ticket tier with a whole-number price in naira and a capacity, then publish the event.
+3. Return to `/login.html`, create another account, and select **Attendee**. Go to the home page, open the event, choose a ticket tier and quantity, and complete the mock payment. No real payment is made.
+4. Open [http://localhost:3000/tickets.html](http://localhost:3000/tickets.html) to view your paid ticket and QR code. You can show the QR code or copy its signed code.
+5. Create or log in to an account with the **Staff** role, then open [http://localhost:3000/checkin.html](http://localhost:3000/checkin.html). Select the event and enter the ticket code. The page accepts pasted text or input from a scanner that types like a keyboard; it does not use a device camera. A ticket cannot be checked in twice.
+
+Use separate accounts for the organizer, attendee, and staff steps. The signup form allows anyone to select any of these roles for this course project; a production system should restrict creation of privileged accounts.
+
+### Database and reset
+
+On first start, the app creates its SQLite database at `data/ticketing.sqlite` and initializes or upgrades its schema. The database is local and persists when you stop or restart the server. You can set `DB_PATH` to use a different database file.
+
+To erase the local accounts, events, and tickets and start with a fresh database, stop the server first, then remove only `data/ticketing.sqlite` from the project root:
+
+**Windows PowerShell:**
+
+```powershell
+Remove-Item .\data\ticketing.sqlite
+```
+
+**macOS or Linux:**
+
+```bash
+rm data/ticketing.sqlite
+```
+
+The app will create a new empty database the next time it starts. This permanently deletes the data in that database file.
+
+### Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| `node` or `npm` is not recognized | Install Node.js 22.13 or newer, then open a new terminal. |
+| Startup says a secret is missing or too short | Set both secrets in the same terminal before running `npm start`; each must be at least 32 characters. |
+| Startup says the secrets must be different | Generate a new `TICKET_TOKEN_SECRET` value; it must not match `JWT_SECRET`. |
+| Port 3000 is already in use | Set `PORT` to another available port (for example, 3001) and open that port's localhost address. |
+| A page says login is required or the role is wrong | Sign up or log in with the account role required for that page: organizer, attendee, or staff. |
+
+## Course exercise: Build 1 terminal demo
+
+This is the original Build 1 domain-core exercise, not the finished web application described above. It runs booking rules in the terminal; the website, API, and SQLite database were added in later builds.
 
 ### 1. Check Node
 
