@@ -10,6 +10,9 @@ This repository contains a full-stack event ticketing platform built over nine w
 - **Taribo Samuel Nyeduko** — Member
 - **Ugwuoke Jennifer Chizaram** — Member
 - **Chiemenam Maureen Nkechinyere** — Member
+- **Excellence Aderibigbe** — Member
+- **Oladosu Dorcas Oluwabusayomi** — Member
+- **Akunna Chiemelie Andrew** — Member
 
 ## The three hard problems
 
