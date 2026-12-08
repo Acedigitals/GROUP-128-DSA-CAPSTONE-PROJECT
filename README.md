@@ -13,6 +13,9 @@ This repository contains a full-stack event ticketing platform built over nine w
 - **Excellence Aderibigbe** — Member
 - **Oladosu Dorcas Oluwabusayomi** — Member
 - **Akunna Chiemelie Andrew** — Member
+- **Jennifer Ishaya** — Member
+- **Yusuf Ibrohim IKeolapo** — Member
+- **Akinade Emmanuel** — Member
 
 ## The three hard problems
 
